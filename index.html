@@ -728,7 +728,7 @@
       4. 加上 cacheBust 是為了避免 GitHub Pages 或瀏覽器還在讀取重新命名前的舊快取。
     */
 
-    const CACHE_VERSION = '20260526-v4';
+    const CACHE_VERSION = '20261126-v5';
 
     const FRAME_DEFINITIONS = [
       {
@@ -743,9 +743,9 @@
         baseWidth: 667,
         baseHeight: 1000,
         slots: [
-          { x: 176, y: 54,  w: 347, h: 198 },
-          { x: 176, y: 276, w: 347, h: 198 },
-          { x: 176, y: 498, w: 347, h: 199 }
+          { x: 177, y: 55, w: 346, h: 196 },
+          { x: 177, y: 274, w: 345, h: 200 },
+          { x: 175, y: 497, w: 346, h: 198 }
         ]
       },
       {
@@ -760,9 +760,9 @@
         baseWidth: 667,
         baseHeight: 1000,
         slots: [
-          { x: 177, y: 58,  w: 344, h: 194 },
-          { x: 177, y: 279, w: 344, h: 197 },
-          { x: 177, y: 504, w: 344, h: 193 }
+          { x: 170, y: 52, w: 354, h: 203 },
+          { x: 170, y: 272, w: 354, h: 207 },
+          { x: 170, y: 496, w: 354, h: 204 }
         ]
       },
       {
@@ -777,9 +777,9 @@
         baseWidth: 667,
         baseHeight: 1000,
         slots: [
-          { x: 170, y: 97,  w: 330, h: 212 },
-          { x: 170, y: 322, w: 330, h: 215 },
-          { x: 170, y: 550, w: 330, h: 216 }
+          { x: 173, y: 53, w: 350, h: 201 },
+          { x: 173, y: 277, w: 350, h: 200 },
+          { x: 173, y: 500, w: 350, h: 200 }
         ]
       },
       {
@@ -814,9 +814,9 @@
         baseWidth: 667,
         baseHeight: 1000,
         slots: [
-          { x: 160, y: 50,  w: 363, h: 256 },
-          { x: 160, y: 317, w: 363, h: 244 },
-          { x: 160, y: 572, w: 363, h: 219 }
+          { x: 161, y: 50, w: 360, h: 255 },
+          { x: 161, y: 318, w: 360, h: 240 },
+          { x: 161, y: 572, w: 361, h: 219 }
         ]
       },
       {
@@ -831,9 +831,9 @@
         baseWidth: 667,
         baseHeight: 1000,
         slots: [
-          { x: 170, y: 97,  w: 330, h: 212 },
-          { x: 170, y: 322, w: 330, h: 215 },
-          { x: 170, y: 550, w: 330, h: 216 }
+          { x: 171, y: 98, w: 328, h: 210 },
+          { x: 171, y: 322, w: 328, h: 213 },
+          { x: 171, y: 550, w: 328, h: 214 }
         ]
       },
       {
@@ -848,9 +848,9 @@
         baseWidth: 667,
         baseHeight: 1000,
         slots: [
-          { x: 136, y: 156, w: 356, h: 216 },
-          { x: 136, y: 385, w: 356, h: 215 },
-          { x: 136, y: 614, w: 356, h: 177 }
+          { x: 133, y: 149, w: 361, h: 224 },
+          { x: 133, y: 383, w: 361, h: 217 },
+          { x: 133, y: 611, w: 361, h: 189 }
         ]
       }
     ];
@@ -950,6 +950,89 @@
         reader.onerror = reject;
         reader.readAsDataURL(file);
       });
+    }
+
+    /*
+      從相框 PNG 的透明區域自動找出照片窗。
+      找到的格數不夠時回傳 null，改用 FRAME_DEFINITIONS 裡手動寫的座標。
+      回傳 0～1 的比例座標，由上到下排序。
+    */
+    function detectSlotsFromAlpha(img, expectedCount = PHOTO_COUNT){
+      try{
+        const srcW = img.naturalWidth || img.width;
+        const srcH = img.naturalHeight || img.height;
+        if (!srcW || !srcH) return null;
+
+        const scale = Math.min(1, 400 / srcW);
+        const w = Math.max(1, Math.round(srcW * scale));
+        const h = Math.max(1, Math.round(srcH * scale));
+        const c = document.createElement('canvas');
+        c.width = w;
+        c.height = h;
+        const ctx = c.getContext('2d', { willReadFrequently: true });
+        ctx.drawImage(img, 0, 0, w, h);
+        const alpha = ctx.getImageData(0, 0, w, h).data;
+
+        const seen = new Uint8Array(w * h);
+        const stack = new Int32Array(w * h);
+        const boxes = [];
+        const minArea = w * h * 0.02;
+
+        for (let start = 0; start < w * h; start++){
+          if (seen[start] || alpha[start * 4 + 3] >= 128) continue;
+
+          let top = 0;
+          let area = 0;
+          let x0 = w, y0 = h, x1 = 0, y1 = 0;
+          let touchesEdge = false;
+          stack[top++] = start;
+          seen[start] = 1;
+
+          while (top){
+            const p = stack[--top];
+            const px = p % w;
+            const py = (p - px) / w;
+            area++;
+            if (px < x0) x0 = px;
+            if (px > x1) x1 = px;
+            if (py < y0) y0 = py;
+            if (py > y1) y1 = py;
+            if (px === 0 || py === 0 || px === w - 1 || py === h - 1) touchesEdge = true;
+
+            const next = [p - 1, p + 1, p - w, p + w];
+            for (let k = 0; k < 4; k++){
+              const q = next[k];
+              if (q < 0 || q >= w * h) continue;
+              if ((k === 0 && px === 0) || (k === 1 && px === w - 1)) continue;
+              if (seen[q] || alpha[q * 4 + 3] >= 128) continue;
+              seen[q] = 1;
+              stack[top++] = q;
+            }
+          }
+
+          // 碰到圖片邊緣的透明區通常是背景，不是照片窗
+          if (area >= minArea && !touchesEdge){
+            boxes.push({
+              x: x0 / w,
+              y: y0 / h,
+              w: (x1 - x0 + 1) / w,
+              h: (y1 - y0 + 1) / h,
+              area
+            });
+          }
+        }
+
+        if (boxes.length < expectedCount) return null;
+
+        return boxes
+          .sort((a, b) => b.area - a.area)
+          .slice(0, expectedCount)
+          .sort((a, b) => a.y - b.y)
+          .map(({ x, y, w, h }) => ({ x, y, w, h }));
+      }catch(err){
+        console.warn('自動偵測照片窗失敗，改用手動座標：', err);
+        return null;
+      }
     }
 
     function getCurrentFrame(){
@@ -1131,8 +1214,11 @@
       for (const definition of FRAME_DEFINITIONS){
         try{
           const result = await loadFirstAvailableSource(definition.sources);
+          const detectedSlots = detectSlotsFromAlpha(result.img);
           loaded.push({
             ...definition,
+            slots: detectedSlots || definition.slots,
+            slotSource: detectedSlots ? 'auto' : 'manual',
             img: result.img,
             dataUrl: result.usedSource,
             displaySource: result.img.src
@@ -1415,6 +1501,7 @@
         const dataUrl = await fileToDataURL(file);
         const result = await loadImage(dataUrl);
         const img = result.img;
+        const detectedSlots = detectSlotsFromAlpha(img);
 
         const customFrame = {
           id: 'custom-' + Date.now(),
@@ -1424,7 +1511,8 @@
           img,
           baseWidth: img.naturalWidth,
           baseHeight: img.naturalHeight,
-          slots: DEFAULT_AUTO_SLOTS
+          slots: detectedSlots || DEFAULT_AUTO_SLOTS,
+          slotSource: detectedSlots ? 'auto' : 'default'
         };
 
         state.frames.push(customFrame);
@@ -1433,7 +1521,12 @@
         renderFrameCards();
         renderPreview();
 
-        setStatus('自訂相框已載入。若位置差一點，請開啟「顯示照片窗輔助線」檢查。', 'ok');
+        setStatus(
+          detectedSlots
+            ? '自訂相框已載入，已自動找到 3 個照片窗。可以開啟「顯示照片窗輔助線」確認。'
+            : '自訂相框已載入，但沒找到 3 個透明照片窗，先用標準位置。請確認相框的照片區是透明的。',
+          detectedSlots ? 'ok' : 'bad'
+        );
       }catch(err){
         console.error(err);
         setStatus('自訂相框讀取失敗。請確認是 PNG 或一般圖片格式。', 'bad');
